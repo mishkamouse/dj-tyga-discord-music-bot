@@ -68,7 +68,7 @@ management.
 
 | Command | Description |
 |---|---|
-| `/play <query-or-url>` | Search term, video URL, or playlist URL. Joins your voice channel and queues it; plays immediately if idle. |
+| `/play <query-or-url>` | Search term, video URL, or playlist URL. Joins your voice channel and plays it next (right after the current track), or immediately if idle. |
 | `/pause` | Pause the current track. |
 | `/resume` | Resume a paused track. |
 | `/skip` | Skip the current track. |

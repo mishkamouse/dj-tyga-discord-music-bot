@@ -34,18 +34,19 @@ module.exports = {
     if (!queue.connection) queue.connect(voiceChannel);
 
     const wasIdle = !queue.current;
-    const position = queue.tracks.length; // where the new track(s) land, before enqueue shifts one out if idle
     const requestedBy = interaction.user.tag;
     const tracks = (result.type === 'playlist' ? result.tracks : [result.track]).map((t) => ({
       ...t,
       requestedBy,
     }));
-    queue.enqueue(tracks);
+    // Plays right after whatever's currently playing, not at the back of the queue.
+    queue.enqueue(tracks, { atFront: true });
 
     if (result.type === 'playlist') {
       await interaction.editReply({ embeds: [playlistAddedEmbed(tracks, result.title)] });
     } else {
-      await interaction.editReply({ embeds: [trackAddedEmbed(tracks[0], { position: wasIdle ? 0 : position })] });
+      // atFront always lands the new track at index 0 of the upcoming queue.
+      await interaction.editReply({ embeds: [trackAddedEmbed(tracks[0], { position: 0, playingNow: wasIdle })] });
     }
   },
 };

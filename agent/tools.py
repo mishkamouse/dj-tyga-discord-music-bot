@@ -65,20 +65,21 @@ def make_tools(guild_id: str, bot_api_url: str):
         return resp.json()
 
     @tool
-    def add_tracks(tracks: list[dict], position: str = "end") -> str:
+    def add_tracks(tracks: list[dict], position: str = "next") -> str:
         """Add one or more tracks to the queue. Use results from search_youtube; never
         invent a url. To replace the whole queue, call clear_queue first, then this.
 
         Important: clear_queue only empties what's queued behind the currently playing
-        track. It does not stop that track. If the user wants playback to switch to the
-        new tracks right away (e.g. "play X", "clear the queue and play X", "switch to X
-        now"), use position="now", not just clear_queue plus the default position;
-        otherwise the new tracks just sit behind whatever's still playing.
+        track. It does not stop that track. A plain "play X" already means the default,
+        position="next" — it lines X up right after whatever's currently playing, it does
+        not interrupt it. Only use position="now" when the user is explicit that playback
+        should change immediately (e.g. "play X right now", "skip to X", "clear the queue
+        and play X").
 
         Args:
             tracks: Tracks to enqueue, each with "url", "title", and optionally "duration".
-            position: "end" (default) to add after everything currently queued, "next" to
-                play right after the current track finishes, or "now" to skip whatever's
+            position: "next" (default) to play right after the current track finishes,
+                "end" to add after everything currently queued, or "now" to skip whatever's
                 currently playing and start these immediately.
 
         Returns:

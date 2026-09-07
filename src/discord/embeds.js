@@ -68,15 +68,15 @@ function queueEmbed(queue, page = 0) {
   return { embed, page: clampedPage, totalPages };
 }
 
-function trackAddedEmbed(track, { position } = {}) {
+function trackAddedEmbed(track, { position, playingNow = false } = {}) {
   const embed = new EmbedBuilder()
     .setColor(COLOR.added)
-    .setAuthor({ name: position === 0 ? 'Playing now' : 'Added to queue' })
+    .setAuthor({ name: playingNow ? 'Playing now' : 'Added to queue' })
     .setTitle(truncate(track.title, 256))
     .setURL(track.url)
     .addFields(
       { name: 'Duration', value: formatDuration(track.duration), inline: true },
-      ...(position != null && position > 0 ? [{ name: 'Position', value: `#${position + 1}`, inline: true }] : []),
+      ...(!playingNow && position != null ? [{ name: 'Position', value: `#${position + 1}`, inline: true }] : []),
     );
   const thumb = thumbnailUrl(track.url);
   if (thumb) embed.setThumbnail(thumb);
