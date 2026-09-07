@@ -248,6 +248,10 @@ class GuildQueue {
 
     const existing = this.lastNowPlayingMessage;
     if (this.radioMode && existing) {
+      // Held for the same reason refreshNowPlayingCard() holds it: this edit awaits the
+      // network, and a refresh tick landing in that window would otherwise race it with a
+      // second concurrent edit of the same message.
+      this._nowPlayingEditInFlight = true;
       try {
         this.lastNowPlayingMessage = await existing.edit(payload);
         this.startNowPlayingUpdates();
@@ -255,6 +259,8 @@ class GuildQueue {
       } catch (err) {
         // Card deleted, or no longer editable. Fall through and post a fresh one.
         console.error(`[guild ${this.guildId}] failed to edit now-playing card:`, err.message);
+      } finally {
+        this._nowPlayingEditInFlight = false;
       }
     }
 
