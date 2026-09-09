@@ -1,4 +1,8 @@
 const { runYtDlpJson, runYtDlpJsonLines } = require('./ytdlp');
+const { mapWithConcurrency } = require('./concurrency');
+const { getDetails } = require('spotify-url-info')(fetch);
+
+const SPOTIFY_RESOLVE_CONCURRENCY = 4;
 
 function normalizeInput(input) {
   const trimmed = input.trim();
@@ -18,6 +22,54 @@ function isPlaylistUrl(url) {
   }
 }
 
+function isSpotifyUrl(url) {
+  try {
+    // Not spotify.link: those are Branch.io smart links, and spotify-uri can't parse them
+    // (throws rather than failing cleanly). Real share links are open.spotify.com regardless.
+    return new URL(url).hostname === 'open.spotify.com';
+  } catch {
+    return false;
+  }
+}
+
+// Spotify has no third-party audio API, so a link resolves to its metadata (public embed
+// page, no key needed) and plays the closest YouTube match. Uses plain search rather than
+// searchYoutube's YTM-first path since only plain results carry duration to match against.
+async function resolveSpotifyTrack({ artist, name, duration }) {
+  const entries = await runYtDlpJsonLines(['--flat-playlist', `ytsearch5:${artist} ${name}`]);
+  const candidates = mapFlatEntries(entries);
+  if (candidates.length === 0) return null;
+  if (duration == null) return candidates[0];
+  const targetSeconds = duration / 1000;
+  return candidates.reduce((best, c) =>
+    Math.abs((c.duration ?? Infinity) - targetSeconds) < Math.abs((best.duration ?? Infinity) - targetSeconds)
+      ? c
+      : best,
+  );
+}
+
+async function resolveSpotifyUrl(url) {
+  const { preview, tracks } = await getDetails(url);
+
+  if (tracks.length === 1) {
+    const [t] = tracks;
+    const match = await resolveSpotifyTrack(t);
+    if (!match) throw new Error(`Couldn't find "${t.name}" on YouTube.`);
+    const info = await runYtDlpJson(['--no-playlist', match.url]);
+    return { type: 'track', track: toTrack(info) };
+  }
+
+  const resolved = await mapWithConcurrency(tracks, SPOTIFY_RESOLVE_CONCURRENCY, (t) =>
+    resolveSpotifyTrack(t).catch((err) => {
+      console.error(`[spotify] couldn't resolve "${t.name}":`, err.message);
+      return null;
+    }),
+  );
+  const found = resolved.filter(Boolean);
+  if (found.length === 0) throw new Error("Couldn't find any of those tracks on YouTube.");
+  return { type: 'playlist', title: preview.title, tracks: found };
+}
+
 function toTrack(info) {
   return {
     title: info.title || 'Unknown title',
@@ -31,6 +83,8 @@ function toTrack(info) {
 // playlist URL itself (youtube.com/playlist?list=...).
 async function resolveInput(input) {
   const url = normalizeInput(input);
+
+  if (url && isSpotifyUrl(url)) return resolveSpotifyUrl(url);
 
   if (url && isPlaylistUrl(url)) {
     const entries = await runYtDlpJsonLines(['--flat-playlist', url]);
