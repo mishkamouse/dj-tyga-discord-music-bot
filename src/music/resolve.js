@@ -55,8 +55,8 @@ async function resolveSpotifyUrl(url) {
     const [t] = tracks;
     const match = await resolveSpotifyTrack(t);
     if (!match) throw new Error(`Couldn't find "${t.name}" on YouTube.`);
-    const info = await runYtDlpJson(['--no-playlist', match.url]);
-    return { type: 'track', track: toTrack(info) };
+    const { track, streamInfo } = await extractTrack(match.url);
+    return { type: 'track', track, streamInfo };
   }
 
   const resolved = await mapWithConcurrency(tracks, SPOTIFY_RESOLVE_CONCURRENCY, (t) =>
@@ -76,6 +76,17 @@ function toTrack(info) {
     url: info.webpage_url || info.original_url || info.url,
     duration: info.duration ?? null,
   };
+}
+
+function toStreamInfo(info) {
+  return { url: info.url, acodec: info.acodec, ext: info.ext, duration: info.duration ?? null };
+}
+
+// One extraction serves both the reply-embed metadata and the playable stream, so a
+// single track isn't extracted twice.
+async function extractTrack(url) {
+  const info = await runYtDlpJson(['--no-playlist', '-f', 'bestaudio[acodec=opus]/bestaudio', url]);
+  return { track: toTrack(info), streamInfo: toStreamInfo(info) };
 }
 
 // A plain video URL that also carries a `list=` param (played from within a playlist) is
@@ -104,33 +115,21 @@ async function resolveInput(input) {
   // below) instead of a plain ytsearch1, so "/play mettaton" lands on the actual song
   // rather than, say, a full boss-fight recording that happens to feature it.
   if (url) {
-    const info = await runYtDlpJson(['--no-playlist', url]);
-    return { type: 'track', track: toTrack(info) };
+    const { track, streamInfo } = await extractTrack(url);
+    return { type: 'track', track, streamInfo };
   }
 
   const [top] = await searchYoutube(input.trim(), 1);
   if (!top) throw new Error('No results found.');
-  // One more full extraction to backfill duration (song-first search results don't carry
-  // it, see searchYoutube). The same cost /play always paid, just moved here instead of
-  // the search step itself, so the "Added to queue" card shows a real duration right away
-  // instead of "Live/Unknown" until playback resolves it.
-  const info = await runYtDlpJson(['--no-playlist', top.url]);
-  return { type: 'track', track: toTrack(info) };
+  const { track, streamInfo } = await extractTrack(top.url);
+  return { type: 'track', track, streamInfo };
 }
 
-// Resolves a track's playable stream just-in-time (called for the current track and
-// prefetched one track ahead, see GuildQueue). Also returns duration: search results from
-// YouTube Music (see searchYoutube below) don't carry it, since that catalog's flat search
-// listing doesn't expose it the way a regular YouTube search does. This per-video
-// extraction was always happening before playback anyway, so backfilling duration here is
-// free (GuildQueue assigns it onto the track once resolved).
+// Resolves a track's playable stream just-in-time (current track, plus one prefetched
+// ahead, see GuildQueue). Also backfills duration: YouTube Music's flat search results
+// (see searchYoutube) don't carry it.
 async function getStreamInfo(track) {
-  const info = await runYtDlpJson([
-    '--no-playlist',
-    '-f', 'bestaudio[acodec=opus]/bestaudio',
-    track.url,
-  ]);
-  return { url: info.url, acodec: info.acodec, ext: info.ext, duration: info.duration ?? null };
+  return (await extractTrack(track.url)).streamInfo;
 }
 
 function mapFlatEntries(entries) {
@@ -153,10 +152,28 @@ const YTM_SECTION_PARAM = {
   videos: 'EgWKAQIQAWoKEAoQAxAEEAkQBQ%3D%3D', // official music videos, still music, just no audio-only upload
 };
 
+// A bracketed group counts as an edit marker if it's made up entirely of these words in
+// any combination ("Clean Edit", "Radio Edit Version", ...) -- bracket-gated so a bare
+// title like Taylor Swift's "Clean" isn't mistaken for one.
+const EDIT_MARKER_WORDS_RE = /^(?:clean|radio|censored|edit(?:ed)?|version)(?:[\s-]+(?:clean|radio|censored|edit(?:ed)?|version))*$/i;
+
+function isEditedVersion(title) {
+  const groups = title.match(/[([]([^)\]]+)[)\]]/g) || [];
+  return groups.some((g) => EDIT_MARKER_WORDS_RE.test(g.slice(1, -1).trim()));
+}
+
+// Drops edited/clean uploads in favor of the original when both are in the results,
+// without excluding them outright when that's all there is.
+function preferOriginal(results) {
+  const original = results.filter((r) => !isEditedVersion(r.title));
+  return original.length > 0 ? original : results;
+}
+
 async function ytMusicSearch(query, maxResults, section) {
   const url = `https://music.youtube.com/search?q=${encodeURIComponent(query)}&sp=${YTM_SECTION_PARAM[section]}`;
-  const entries = await runYtDlpJsonLines(['--flat-playlist', '--playlist-end', String(maxResults), url]);
-  return mapFlatEntries(entries);
+  const fetchCount = Math.max(maxResults, 5); // headroom so there's something to prefer among
+  const entries = await runYtDlpJsonLines(['--flat-playlist', '--playlist-end', String(fetchCount), url]);
+  return preferOriginal(mapFlatEntries(entries)).slice(0, maxResults);
 }
 
 // Read-only multi-result search, used by /play, /radio's per-artist pool building, and the
@@ -176,8 +193,9 @@ async function searchYoutube(query, maxResults = 5) {
     if (results.length > 0) return results;
   }
 
-  const entries = await runYtDlpJsonLines(['--flat-playlist', `ytsearch${capped}:${trimmed}`]);
-  return mapFlatEntries(entries);
+  const fetchCount = Math.max(capped, 5);
+  const entries = await runYtDlpJsonLines(['--flat-playlist', `ytsearch${fetchCount}:${trimmed}`]);
+  return preferOriginal(mapFlatEntries(entries)).slice(0, capped);
 }
 
 module.exports = { resolveInput, getStreamInfo, searchYoutube };

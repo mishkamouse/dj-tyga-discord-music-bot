@@ -114,11 +114,14 @@ class GuildQueue {
   // Radio never locks the queue: a manual /play (or the agent's add_tracks) just adds a
   // track like normal, and radioManager.maybeTopUp() keeps the flow of artist songs going
   // underneath it regardless of what else ends up here.
-  enqueue(tracks, { atFront = false } = {}) {
+  // streamInfo: already-resolved stream for tracks[0] (see resolveInput). Primes the same
+  // cache ensurePrefetch()/playNext() check by reference, skipping a second extraction.
+  enqueue(tracks, { atFront = false, streamInfo } = {}) {
     this.clearIdleTimer();
 
     if (atFront) this.tracks.unshift(...tracks);
     else this.tracks.push(...tracks);
+    if (streamInfo) this.nextStreamInfo = { track: tracks[0], promise: Promise.resolve(streamInfo) };
     if (!this.current) {
       this.playNext();
     } else {

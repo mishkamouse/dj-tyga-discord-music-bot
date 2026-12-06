@@ -24,14 +24,15 @@ module.exports = {
     await interaction.deferReply();
     queue.textChannel = interaction.channel;
 
+    // Joining voice doesn't depend on what we resolve, so start it now instead of after.
+    if (!queue.connection) queue.connect(voiceChannel);
+
     let result;
     try {
       result = await resolveInput(interaction.options.getString('query', true));
     } catch (err) {
       return interaction.editReply(`Couldn't find anything for that: ${err.message}`);
     }
-
-    if (!queue.connection) queue.connect(voiceChannel);
 
     const wasIdle = !queue.current;
     const requestedBy = interaction.user.tag;
@@ -40,7 +41,7 @@ module.exports = {
       requestedBy,
     }));
     // Plays right after whatever's currently playing, not at the back of the queue.
-    queue.enqueue(tracks, { atFront: true });
+    queue.enqueue(tracks, { atFront: true, streamInfo: result.streamInfo });
 
     if (result.type === 'playlist') {
       await interaction.editReply({ embeds: [playlistAddedEmbed(tracks, result.title)] });
