@@ -35,7 +35,7 @@ management.
 - Every track auto-posts a Now Playing card: thumbnail, title, progress bar, requester,
   loop state, with buttons for pause/resume, skip, shuffle, and loop. No Stop button; see
   [Commands](#commands) for why.
-- `/queue` is a paginated, button-navigable embed
+- `/show-queue` is a paginated, button-navigable embed
 - Older cards grey out their buttons once superseded, so only one card stays live per server
 - The card redraws every 10 seconds while a song plays, so the progress bar's 🔘 keeps pace
   with the track instead of freezing where it started. It edits the card it already posted,
@@ -74,7 +74,7 @@ management.
 | `/skip` | Skip the current track. |
 | `/stop` | Stop playback and clear the queue. Leaves the voice channel, unless 24/7 mode is on (see below). |
 | `/leave` | Leave the voice channel. |
-| `/queue` | Show the queue, now playing plus upcoming, paginated. |
+| `/show-queue` | Show the queue, now playing plus upcoming, paginated. |
 | `/nowplaying` | Show the current track as a live control card. |
 | `/remove <index>` | Remove a track from the queue by position. |
 | `/shuffle` | Shuffle the upcoming queue. |

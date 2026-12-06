@@ -6,7 +6,7 @@ module.exports = {
     .setName('remove')
     .setDescription('Remove a track from the queue')
     .addIntegerOption((opt) =>
-      opt.setName('index').setDescription('Position in the queue (see /queue)').setRequired(true).setMinValue(1),
+      opt.setName('index').setDescription('Position in the queue (see /show-queue)').setRequired(true).setMinValue(1),
     ),
   async execute(interaction) {
     const queue = getQueue(interaction.guildId);
